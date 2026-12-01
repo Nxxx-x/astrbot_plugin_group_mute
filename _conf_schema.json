@@ -1,0 +1,14 @@
+{
+  "default_mute_minutes": {
+    "description": "默认禁言时长（分钟）",
+    "type": "int",
+    "hint": "「禁言@某人」不带数字时使用，默认 10 分钟；上限 30 天（43200 分钟）",
+    "default": 10
+  },
+  "deny_hint": {
+    "description": "无权限时回复提示",
+    "type": "bool",
+    "hint": "关闭时普通成员发指令没有任何反应；开启则回复「仅群主和管理员可用」。",
+    "default": false
+  }
+}

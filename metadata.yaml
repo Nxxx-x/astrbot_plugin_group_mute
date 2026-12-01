@@ -1,0 +1,9 @@
+name: astrbot_plugin_group_mute
+display_name: 群管禁言
+author: 小雨季
+version: 1.0.0
+desc: 群主与管理员专属的禁言、解禁指令，支持自定义时长与一键解禁
+repo: https://github.com/Nxxx-x/astrbot_plugin_group_mute
+astrbot_version: ">=4.0,<5"
+support_platforms:
+  - qq_official
