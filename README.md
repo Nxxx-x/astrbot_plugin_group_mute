@@ -2,6 +2,16 @@
 
 QQ 官方机器人（`qq_official`）专用的群管理插件：**只有群主和管理员**能触发禁言、解禁。
 
+## 安装
+
+在 AstrBot WebUI → 插件管理 → 从链接安装，填入：
+
+```
+https://github.com/Nxxx-x/astrbot_plugin_group_mute
+```
+
+也可以把仓库内容放进 `data/plugins/astrbot_plugin_group_mute/`，然后重载插件。
+
 ## 前提
 
 1. 机器人必须在群里被设为**管理员**，否则接口返回 `40062003 无操作权限`。
