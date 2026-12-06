@@ -1,10 +1,10 @@
 """群管禁言：群主 / 管理员专属的禁言与解禁。
 
 指令：
-    禁言@某人             默认时长
-    禁言@某人10           10 分钟（也支持 30分钟 / 2小时 / 1天）
+    禁言@某人             默认时长（default_mute_minutes）
+    禁言@某人10           10 分钟（参数里第一个数字即分钟）
     解禁@某人
-    一键解禁              解除本群所有成员级禁言
+    解禁全部              解除本群所有成员级禁言
 
 所有操作走 QQ 官方接口 /v2/groups/{group_openid}/restrict_chat_setting，
 机器人自身必须是群管理员。
@@ -29,7 +29,7 @@ PLATFORM_NAME = "qq_official"
 RESTRICT_PATH = "/v2/groups/{group_openid}/restrict_chat_setting"
 # 单次最多 10~20 人，取保守值
 BATCH_SIZE = 10
-# 一键解禁单次最多处理的人数，避免长时间占用
+# 解禁全部单次最多处理的人数，避免长时间占用
 UNMUTE_LIMIT = 200
 # 批量之间的间隔，接口限频 60 QPM
 BATCH_INTERVAL = 1.0
@@ -42,43 +42,24 @@ ADMIN_ROLES = {"admin", "owner"}
 LABELS = {
     "mute_handler": "禁言 @成员 [时长]",
     "unmute_handler": "解禁 @成员",
-    "unmute_all_handler": "一键解禁",
+    "unmute_all_handler": "解禁全部",
 }
 
 # ---------------------------------------------------------------- 正则
 # 官方机器人的 @ 是内联标签（<qqbot-at-user .../> 或 <@!openid>），
 # 允许指令前带若干标签，也允许带 / 前缀。
 _CMD_PREFIX = r"^\s*(?:<[^>]{1,120}>\s*)*/?\s*"
-RE_MUTE = _CMD_PREFIX + r"禁言(?=\s*[@＠<]|\d|$)"
-RE_UNMUTE_ALL = _CMD_PREFIX + r"一键解禁\s*$"
-RE_UNMUTE = _CMD_PREFIX + r"解禁(?=\s*[@＠<]|$)"
+RE_MUTE = _CMD_PREFIX + r"禁言"
+RE_UNMUTE_ALL = _CMD_PREFIX + r"解禁全部\s*$"
+# 排除「解禁全部」，让它只走上面那条批量指令
+RE_UNMUTE = _CMD_PREFIX + r"解禁(?!全部)"
 
 # 消息正文里残留的 @ 内联形式
 RE_TAG_AT = re.compile(r'<qqbot-at-user\s+id="([^"]+)"\s*/?>')
 RE_TAG_CQ = re.compile(r"<@!?([A-Za-z0-9_\-]{6,})>")
 
-# 时长：严格版要求数字前是标签结尾或分隔符，避免把「小明2」的 2 当时长
-_DURATION_UNITS = r"天|小时|时|分钟|分|秒|h|min|m|s"
-RE_DURATION_STRICT = re.compile(
-    r"(?:>\s*|[\s,，、])(\d+(?:\.\d+)?)\s*(" + _DURATION_UNITS + r")?\s*$",
-    re.IGNORECASE,
-)
-# 宽松版仅在确实 @ 到人时使用（At 组件可能已被从正文里剥离成「禁言10」）
-RE_DURATION_LOOSE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(" + _DURATION_UNITS + r")?\s*$", re.IGNORECASE
-)
-_UNIT_MINUTES = {
-    "天": 1440,
-    "小时": 60,
-    "时": 60,
-    "h": 60,
-    "分钟": 1,
-    "分": 1,
-    "min": 1,
-    "m": 1,
-    "秒": 1 / 60,
-    "s": 1 / 60,
-}
+# 时长：参数里第一个连续数字就是分钟，后面的内容一律不管
+RE_MINUTES = re.compile(r"\d+")
 
 # 接口错误码
 API_ERRORS = {
@@ -107,14 +88,6 @@ def _err_code(exc: BaseException) -> int | None:
         r"错误代码[:：]\s*(\d+)", text
     )
     return int(match.group(1)) if match else None
-
-
-def _human(minutes: int) -> str:
-    if minutes % 1440 == 0 and minutes >= 1440:
-        return f"{minutes // 1440} 天"
-    if minutes % 60 == 0 and minutes >= 60:
-        return f"{minutes // 60} 小时"
-    return f"{minutes} 分钟"
 
 
 class GroupMutePlugin(Star):
@@ -215,21 +188,11 @@ class GroupMutePlugin(Star):
                 return member_openid
         return uid
 
-    def _parse_minutes(self, text: str, has_at: bool) -> int:
-        """解析时长，拿不到就用配置的默认值。"""
-        match = RE_DURATION_STRICT.search(text)
-        if not match and has_at:
-            match = RE_DURATION_LOOSE.search(text)
+    def _parse_minutes(self, text: str) -> int:
+        """参数里第一个数字就是分钟，没有就用配置的默认值。"""
+        match = RE_MINUTES.search(text)
         default = self._cfg_int("default_mute_minutes", 10)
-        if not match:
-            minutes = default if default > 0 else 10
-        else:
-            try:
-                value = float(match.group(1))
-            except ValueError:
-                value = default
-            unit = (match.group(2) or "分钟").lower()
-            minutes = round(value * _UNIT_MINUTES.get(unit, 1))
+        minutes = int(match.group()) if match else default
         return max(1, min(MAX_MUTE_MINUTES, minutes))
 
     # ------------------------------------------------------------ 身份
@@ -409,7 +372,7 @@ class GroupMutePlugin(Star):
         return API_ERRORS.get(code, f"操作失败（{code}）")
 
     # ------------------------------------------------------------ 指令
-    @filter.regex(RE_UNMUTE_ALL, desc="一键解禁")
+    @filter.regex(RE_UNMUTE_ALL, desc="解禁全部")
     async def unmute_all_handler(self, event: AstrMessageEvent):
         """解除本群所有成员级禁言。"""
         ok, hint = self._check_admin(event)
@@ -427,7 +390,7 @@ class GroupMutePlugin(Star):
         try:
             count, total = await self._unmute_all(event, group_id)
         except Exception as exc:  # noqa: BLE001
-            logger.warning(f"[{PLUGIN_NAME}] 一键解禁失败：{exc}")
+            logger.warning(f"[{PLUGIN_NAME}] 解禁全部失败：{exc}")
             yield event.plain_result(self._error_text(exc))
             return
         if total == 0:
@@ -465,14 +428,14 @@ class GroupMutePlugin(Star):
             yield event.plain_result("不能禁言管理员")
             return
 
-        minutes = self._parse_minutes(text, True)
+        minutes = self._parse_minutes(text)
         try:
             await self._set_mute(event, group_id, target, minutes)
         except Exception as exc:  # noqa: BLE001
             logger.warning(f"[{PLUGIN_NAME}] 禁言失败：{exc}")
             yield event.plain_result(self._error_text(exc))
             return
-        yield event.plain_result(f"已禁言 {_human(minutes)}")
+        yield event.plain_result(f"已禁言 {minutes} 分钟")
 
     @filter.regex(RE_UNMUTE, desc="解禁 @成员")
     async def unmute_handler(self, event: AstrMessageEvent):
